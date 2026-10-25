@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GuardRun</title>
+<style>
+:root{--bg:#eef3f7;--card:#fff;--tx:#12263a;--mut:#5c6f82;--bd:#d6e0e8;--pri:#12263a;--onpri:#fff;--acc:#f5b700;--s0:#f5b700;--s1:#2f80ed;--s2:#0f9d8a;--s3:#8a97a5;--err:#c0392b}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1824;--card:#16253a;--tx:#e8eef4;--mut:#93a5b8;--bd:#25384f;--pri:#f5b700;--onpri:#12263a;--err:#ff7b6b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:"Trebuchet MS",system-ui,sans-serif;line-height:1.45;padding-bottom:76px}
+#app{max-width:520px;margin:0 auto;padding:16px}
+h1{font-size:2rem;margin:.6em 0 .1em;letter-spacing:-.5px}
+h2{font-size:1.35rem;margin:.4em 0 .6em}
+h3{font-size:1rem;margin:1.2em 0 .5em}
+.mut{color:var(--mut);font-size:.9rem}
+.top{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.top b{font-size:1.1rem}
+label{display:block;font-size:.9rem;margin:12px 0;font-weight:bold}
+input{display:block;width:100%;margin-top:4px;padding:11px 12px;font:inherit;border:1.5px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx)}
+input:focus-visible,button:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.btn{display:block;width:100%;margin:10px 0;padding:13px;font:inherit;font-weight:bold;border:0;border-radius:8px;background:var(--pri);color:var(--onpri);cursor:pointer}
+.btn.alt{background:transparent;color:var(--tx);border:1.5px solid var(--tx)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row .btn{margin:0;padding:22px 10px}
+.link,.back{background:none;border:0;color:var(--mut);font:inherit;cursor:pointer;text-decoration:underline;padding:4px 0}
+.tabs{display:flex;gap:6px;margin:14px 0}
+.tabs button{flex:1;padding:10px;font:inherit;font-weight:bold;border:1.5px solid var(--bd);background:var(--card);color:var(--tx);border-radius:8px;cursor:pointer}
+.tabs button.on{background:var(--pri);color:var(--onpri);border-color:var(--pri)}
+.card{position:relative;background:var(--card);border-radius:8px;padding:12px 14px 12px 18px;margin:10px 0;overflow:hidden;cursor:pointer}
+.card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:6px;background:var(--s3)}
+.card[data-s="0"]::before{background:var(--s0)}
+.card[data-s="1"]::before{background:var(--s1)}
+.card[data-s="2"]::before{background:var(--s2)}
+.card .fee{float:right;font-weight:bold}
+.card.plain{cursor:default}
+.card.plain::before{display:none}
+.card .btn{margin:10px 0 0}
+.steps{display:flex;gap:4px;margin:8px 0 12px}
+.step{flex:1;text-align:center;font-size:.78rem;padding:6px 2px;border-radius:6px;background:var(--bd);color:var(--mut)}
+.step.on{background:var(--pri);color:var(--onpri);font-weight:bold}
+.code{border:2px dashed var(--acc);border-radius:8px;padding:12px;margin:12px 0;text-align:center}
+.code b{display:block;font-size:2.2rem;letter-spacing:8px}
+.err{color:var(--err);min-height:1.3em;font-size:.9rem}
+.num{font-size:1.5rem;font-weight:bold;margin:2px 0}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav[hidden]{display:none}
+nav button{flex:1;padding:14px 4px;font:inherit;background:none;border:0;color:var(--mut);cursor:pointer}
+nav button.on{color:var(--tx);font-weight:bold;box-shadow:inset 0 3px 0 var(--acc)}
+@media(prefers-reduced-motion:no-preference){.card{transition:transform .12s}.card:active{transform:scale(.99)}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<nav id="nav" hidden>
+  <button data-v="home" onclick="go('home')">Home</button>
+  <button data-v="jobs" onclick="go('jobs')">Jobs</button>
+  <button data-v="hist" onclick="go('hist')">History</button>
+</nav>
+
+<script>
+// ---- Data (saved in this browser only; a real database comes next) ----
+var D = {users: [], jobs: [], me: null};
+try { D = JSON.parse(localStorage.getItem('guardrun') || '') || D; } catch (e) {}
+function save() { try { localStorage.setItem('guardrun', JSON.stringify(D)); } catch (e) {} }
+
+var view = 'home', jobId = null, authTab = 'login';
+var ST = ['Waiting', 'Accepted', 'Picked up', 'Delivered'];
+var $ = function (s) { return document.querySelector(s); };
+function me() { return D.users.find(function (u) { return u.id === D.me; }); }
+function U(id) { return D.users.find(function (u) { return u.id === id; }) || {}; }
+function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+function err(m) { $('#err').textContent = m; }
+function val(i) { return $('#' + i).value.trim(); }
+function rm(n) { return 'RM' + n.toFixed(2); }
+
+// ---- Account ----
+function signup() {
+  var u = {id: val('sid').toUpperCase(), name: val('nm'), phone: val('ph'), room: val('rm'), pw: $('#pw').value};
+  if (!u.id || !u.name || !u.phone || !u.room || u.pw.length < 4) return err('Fill in every box. Password needs at least 4 characters.');
+  if (D.users.some(function (x) { return x.id === u.id; })) return err('This student ID already has an account. Log in instead.');
+  D.users.push(u); D.me = u.id; save(); view = 'home'; render();
+}
+function login() {
+  var id = val('sid').toUpperCase(), pw = $('#pw').value;
+  var u = D.users.find(function (x) { return x.id === id && x.pw === pw; });
+  if (!u) return err('Wrong student ID or password.');
+  D.me = id; save(); view = 'home'; render();
+}
+function logout() { D.me = null; save(); render(); }
+
+// ---- Jobs ----
+function post() {
+  var fee = parseFloat($('#fe').value);
+  if (!val('it') || !val('pn') || !val('dm') || !(fee > 0)) return err('Fill in every box. The fee must be more than RM0.');
+  var j = {id: Date.now(), by: D.me, to: null, item: val('it'), pn: val('pn'), dorm: val('dm'), fee: fee, s: 0, code: String(1000 + Math.floor(Math.random() * 9000))};
+  D.jobs.push(j); save(); jobId = j.id; view = 'job'; render();
+}
+function find(id) { return D.jobs.find(function (x) { return x.id === id; }); }
+function accept(id) { var j = find(id); if (!j || j.s !== 0) return; j.to = D.me; j.s = 1; save(); jobId = id; view = 'job'; render(); }
+function picked() { find(jobId).s = 2; save(); render(); }
+function deliver() {
+  var j = find(jobId);
+  if ($('#cd').value.trim() !== j.code) return err('Wrong code. Ask the student for their 4-digit code.');
+  j.s = 3; save(); render();
+}
+function cancel() { D.jobs = D.jobs.filter(function (x) { return x.id !== jobId; }); save(); go('home'); }
+function openJob(id) { jobId = id; view = 'job'; render(); }
+
+// ---- Screens ----
+function card(j) {
+  return '<div class="card" data-s="' + j.s + '" onclick="openJob(' + j.id + ')"><span class="fee">' + rm(j.fee) + '</span><b>' + esc(j.item) + '</b>' +
+    '<div class="mut">' + ST[j.s] + ' &middot; ' + (j.by === D.me ? 'You ordered' : 'You deliver') + ' &middot; ' + esc(j.dorm) + '</div></div>';
+}
+function authV() {
+  var login = authTab === 'login';
+  return '<h1>GuardRun</h1><p class="mut">Students collect orders from the guard post and bring them to your dorm.</p>' +
+    '<div class="tabs"><button class="' + (login ? 'on' : '') + '" onclick="authTab=\'login\';render()">Log in</button>' +
+    '<button class="' + (!login ? 'on' : '') + '" onclick="authTab=\'signup\';render()">Sign up</button></div>' +
+    (login
+      ? '<label>Student ID<input id="sid" autocomplete="username"></label><label>Password<input id="pw" type="password"></label><button class="btn" onclick="login()">Log in</button>'
+      : '<label>Full name<input id="nm"></label><label>Student ID<input id="sid"></label><label>Phone number<input id="ph" type="tel"></label><label>Block and room<input id="rm" placeholder="e.g. Block B, 2-14"></label><label>Password<input id="pw" type="password"></label><button class="btn" onclick="signup()">Create account</button>') +
+    '<p id="err" class="err"></p>';
+}
+function homeV() {
+  var m = me(), mine = D.jobs.filter(function (j) { return (j.by === m.id || j.to === m.id) && j.s < 3; });
+  return '<h2>Hi, ' + esc(m.name.split(' ')[0]) + '</h2>' +
+    '<div class="row"><button class="btn" onclick="go(\'new\')">I need a delivery</button><button class="btn alt" onclick="go(\'jobs\')">I want to deliver</button></div>' +
+    '<h3>Your current jobs</h3>' + (mine.map(card).join('') || '<p class="mut">No active jobs. Post a request or accept one from the Jobs tab.</p>');
+}
+function newV() {
+  var m = me();
+  return '<h2>New request</h2><label>What is the order?<input id="it" placeholder="e.g. McD bag at the guard post"></label>' +
+    '<label>Name the guard will look for<input id="pn" value="' + esc(m.name) + '"></label>' +
+    '<label>Dorm and room<input id="dm" value="' + esc(m.room) + '"></label>' +
+    '<label>Fee you offer (RM)<input id="fe" type="number" step="0.5" min="0.5" value="2"></label>' +
+    '<button class="btn" onclick="post()">Post request</button><p id="err" class="err"></p>';
+}
+function jobsV() {
+  var l = D.jobs.filter(function (j) { return j.s === 0 && j.by !== D.me; });
+  return '<h2>Available jobs</h2>' + (l.map(function (j) {
+    return '<div class="card plain"><span class="fee">' + rm(j.fee) + '</span><b>' + esc(j.item) + '</b><div class="mut">Deliver to ' + esc(j.dorm) + ' &middot; ordered by ' + esc(U(j.by).name) + '</div>' +
+      '<button class="btn" onclick="accept(' + j.id + ')">Accept job</button></div>';
+  }).join('') || '<p class="mut">No open requests right now. Check again soon.</p>') + '<button class="btn alt" onclick="render()">Refresh</button>';
+}
+function jobV() {
+  var j = find(jobId);
+  if (!j) { view = 'home'; return homeV(); }
+  var req = j.by === D.me, o = U(req ? j.to : j.by), act = '';
+  var steps = ST.map(function (x, i) { return '<span class="step ' + (i <= j.s ? 'on' : '') + '">' + x + '</span>'; }).join('');
+  if (!req && j.s === 1) act = '<button class="btn" onclick="picked()">I picked it up from the guard</button>';
+  if (!req && j.s === 2) act = '<label>Code from the student<input id="cd" inputmode="numeric" maxlength="4"></label><button class="btn" onclick="deliver()">Confirm delivery</button><p id="err" class="err"></p>';
+  if (req && j.s < 3) act = '<div class="code"><span class="mut">Your handover code</span><b>' + j.code + '</b><span class="mut">Tell this code to the delivery student when you receive your order.</span></div>';
+  if (req && j.s === 0) act += '<button class="btn alt" onclick="cancel()">Cancel request</button>';
+  if (j.s === 3) act = '<p class="mut">' + (req ? 'Delivered. Pay ' + rm(j.fee) + ' to your delivery student.' : 'Done. ' + rm(j.fee) + ' added to your earnings.') + '</p>';
+  return '<button class="back" onclick="go(\'home\')">Back</button><h2>' + esc(j.item) + '</h2><div class="steps">' + steps + '</div>' +
+    '<div class="card plain"><div>Fee: <b>' + rm(j.fee) + '</b></div><div>Name at the guard: <b>' + esc(j.pn) + '</b></div><div>Deliver to: <b>' + esc(j.dorm) + '</b></div>' +
+    (o.name ? '<div>' + (req ? 'Delivery student' : 'Ordered by') + ': <b>' + esc(o.name) + '</b>, <a href="tel:' + esc(o.phone) + '">' + esc(o.phone) + '</a></div>' : '<div class="mut">Waiting for a student to accept.</div>') + '</div>' + act;
+}
+function histV() {
+  var d = D.jobs.filter(function (j) { return (j.by === D.me || j.to === D.me) && j.s === 3; });
+  var earn = d.filter(function (j) { return j.to === D.me; }).reduce(function (a, j) { return a + j.fee; }, 0);
+  var spent = d.filter(function (j) { return j.by === D.me; }).reduce(function (a, j) { return a + j.fee; }, 0);
+  return '<h2>History</h2><div class="row"><div class="card plain"><span class="mut">Earned</span><div class="num">' + rm(earn) + '</div></div>' +
+    '<div class="card plain"><span class="mut">Spent</span><div class="num">' + rm(spent) + '</div></div></div>' +
+    (d.map(card).join('') || '<p class="mut">No finished jobs yet.</p>');
+}
+
+// ---- Show the right screen ----
+var VIEWS = {home: homeV, 'new': newV, jobs: jobsV, job: jobV, hist: histV};
+function render() {
+  var nav = $('#nav');
+  if (!me()) { $('#app').innerHTML = authV(); nav.hidden = true; return; }
+  nav.hidden = false;
+  $('#app').innerHTML = '<div class="top"><b>GuardRun</b><button class="link" onclick="logout()">Log out</button></div>' + (VIEWS[view] || homeV)();
+  var tab = (view === 'jobs' || view === 'hist') ? view : 'home';
+  nav.querySelectorAll('button').forEach(function (b) { b.classList.toggle('on', b.dataset.v === tab); });
+}
+function go(v) { view = v; render(); window.scrollTo(0, 0); }
+render();
+</script>
+</body>
+</html>
